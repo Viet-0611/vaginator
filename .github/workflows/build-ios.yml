@@ -7,7 +7,9 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15-intel
+    # ARM runner: Homebrew dropped Intel support, so `brew install xcodegen`
+    # on macos-15-intel builds from source and stalls the build.
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
