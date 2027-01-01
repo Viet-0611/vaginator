@@ -63,6 +63,7 @@ final class NavigationManager: NSObject, ObservableObject {
     private let completer = MKLocalSearchCompleter()
     private var lastAlertKey: String = ""
     private var lastSentPacketTime: Date = .distantPast
+    private var didStartLocationUpdates = false
 
     override init() {
         super.init()
@@ -70,12 +71,37 @@ final class NavigationManager: NSObject, ObservableObject {
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.distanceFilter = 10
         locationManager.pausesLocationUpdatesAutomatically = true
-        locationManager.requestWhenInUseAuthorization()
-        locationManager.startUpdatingLocation()
-        locationManager.startUpdatingHeading()
 
         completer.delegate = self
         completer.resultTypes = [.pointOfInterest, .address, .query]
+
+        // Start immediately only if user already granted permission previously
+        let status = locationManager.authorizationStatus
+        if status == .authorizedWhenInUse || status == .authorizedAlways {
+            startLocationUpdatesSafely()
+        }
+    }
+
+    func requestLocationIfNeeded() {
+        let status = locationManager.authorizationStatus
+        if status == .notDetermined {
+            locationManager.requestWhenInUseAuthorization()
+        } else if status == .authorizedWhenInUse || status == .authorizedAlways {
+            startLocationUpdatesSafely()
+        }
+    }
+
+    func requestNotificationIfNeeded() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    private func startLocationUpdatesSafely() {
+        guard !didStartLocationUpdates else { return }
+        didStartLocationUpdates = true
+        locationManager.startUpdatingLocation()
+        if CLLocationManager.headingAvailable() {
+            locationManager.startUpdatingHeading()
+        }
     }
 
     func updateSearch(_ query: String) {
@@ -150,11 +176,16 @@ final class NavigationManager: NSObject, ObservableObject {
 
     func startNavigation() {
         guard route != nil else { return }
+        requestNotificationIfNeeded()
         isNavigating = true
         lastAlertKey = ""
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = batterySaver ? 10 : 5
-        locationManager.allowsBackgroundLocationUpdates = true
+        // Only enable background updates when Always or authorized on device with UIBackgroundModes
+        if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
+           modes.contains("location") {
+            locationManager.allowsBackgroundLocationUpdates = true
+        }
         locationManager.pausesLocationUpdatesAutomatically = false
         if let loc = userLocation {
             cameraPosition = .camera(MapCamera(centerCoordinate: loc.coordinate, distance: 450, heading: headingDegrees, pitch: 45))
@@ -266,6 +297,15 @@ final class NavigationManager: NSObject, ObservableObject {
 }
 
 extension NavigationManager: CLLocationManagerDelegate {
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                self.startLocationUpdatesSafely()
+            }
+        }
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
         Task { @MainActor in

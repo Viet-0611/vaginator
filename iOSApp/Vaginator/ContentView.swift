@@ -40,7 +40,7 @@ struct MapTabView: View {
                         .stroke(Color(red: 0.10, green: 0.45, blue: 0.91), lineWidth: 6)
                 }
             }
-            .mapStyle(.standard(elevation: .flat, pointsOfInterest: .including([.gasStation, .parking, .cafe, .hospital])))
+            .mapStyle(.standard)
             .ignoresSafeArea(edges: .top)
 
             VStack(spacing: 8) {
@@ -371,6 +371,9 @@ struct BLEScannerTabView: View {
                 }
             }
             .navigationTitle("BLE Scanner · Band 11")
+            .onAppear {
+                ble.prepareBluetoothIfNeeded()
+            }
         }
     }
 }

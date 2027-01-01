@@ -36,10 +36,18 @@ final class BLEScannerManager: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        central = CBCentralManager(delegate: self, queue: nil)
+        // Lazy-initialize CBCentralManager ONLY when user opens BLE Scanner tab / taps Scan!
+        // Prevents simultaneous permission crash on iOS launch.
+    }
+
+    func prepareBluetoothIfNeeded() {
+        if central == nil {
+            central = CBCentralManager(delegate: self, queue: nil)
+        }
     }
 
     func toggleScan() {
+        prepareBluetoothIfNeeded()
         guard let central else { return }
         if isScanning {
             central.stopScan()
