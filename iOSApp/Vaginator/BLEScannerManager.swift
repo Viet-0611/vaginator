@@ -30,6 +30,7 @@ final class BLEScannerManager: NSObject, ObservableObject {
     @Published var connectedDeviceName: String?
     @Published var discoveredServices: [DiscoveredServiceInfo] = []
     @Published var logText: String = "Nhấn Quét để tìm Xiaomi Smart Band 11 (M2616B1)."
+    @Published var isUnauthorized: Bool = false
 
     private var central: CBCentralManager?
     private var activePeripheral: CBPeripheral?
@@ -56,7 +57,11 @@ final class BLEScannerManager: NSObject, ObservableObject {
             return
         }
         guard central.state == .poweredOn else {
-            logText = "Hãy bật Bluetooth trong Cài đặt iPhone."
+            if central.state == .unauthorized {
+                logText = "Vaginator chưa được cấp quyền Bluetooth. Bấm nút Mở Cài đặt ở trên để bật."
+            } else {
+                logText = "Hãy bật Bluetooth trong Cài đặt iPhone."
+            }
             return
         }
         devices = []
@@ -152,10 +157,21 @@ extension BLEScannerManager: CBCentralManagerDelegate {
         let st = central.state
         Task { @MainActor in
             switch st {
-            case .poweredOn: self.bluetoothStateText = "Bluetooth Sẵn sàng"
-            case .poweredOff: self.bluetoothStateText = "Bluetooth đang tắt"
-            case .unauthorized: self.bluetoothStateText = "Chưa cấp quyền Bluetooth"
-            default: self.bluetoothStateText = "Trạng thái Bluetooth: \(st.rawValue)"
+            case .poweredOn:
+                self.isUnauthorized = false
+                self.bluetoothStateText = "Bluetooth Sẵn sàng"
+            case .poweredOff:
+                self.isUnauthorized = false
+                self.bluetoothStateText = "Bluetooth đang tắt — hãy bật trong Cài đặt iPhone"
+            case .unauthorized:
+                self.isUnauthorized = true
+                self.bluetoothStateText = "Chưa cấp quyền Bluetooth cho Vaginator"
+                self.logText = "Hãy cấp quyền Bluetooth để quét Xiaomi Smart Band 11."
+            case .unsupported:
+                self.isUnauthorized = false
+                self.bluetoothStateText = "Thiết bị không hỗ trợ Bluetooth LE"
+            default:
+                self.bluetoothStateText = "Đang kiểm tra Bluetooth..."
             }
         }
     }

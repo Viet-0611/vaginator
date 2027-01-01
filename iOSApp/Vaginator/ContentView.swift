@@ -41,7 +41,7 @@ struct MapTabView: View {
                 }
             }
             .mapStyle(.standard)
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea()
 
             VStack(spacing: 8) {
                 // Active Turn Banner or Search Bar
@@ -86,6 +86,7 @@ struct MapTabView: View {
                                 get: { nav.searchQuery },
                                 set: { nav.updateSearch($0) }
                             ))
+                            .font(.subheadline)
                             .autocorrectionDisabled()
                             if !nav.searchQuery.isEmpty {
                                 Button {
@@ -199,8 +200,12 @@ struct MapTabView: View {
                     HStack(spacing: 12) {
                         Toggle("Gửi Mi Band", isOn: $nav.bandForwardEnabled)
                             .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Toggle("Tiết kiệm pin", isOn: $nav.batterySaver)
                             .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
 
                     if nav.route != nil {
@@ -291,6 +296,14 @@ struct BLEScannerTabView: View {
                     Text(ble.logText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if ble.isUnauthorized {
+                        Button("Mở Cài đặt để cấp quyền Bluetooth") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .font(.caption.bold())
+                    }
                 }
 
                 if let name = ble.connectedDeviceName {

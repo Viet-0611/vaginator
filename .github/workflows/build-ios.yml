@@ -33,6 +33,19 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      # Guard against the v1.0.1 regression: XcodeGen regenerates
+      # Info.plist from project.yml properties, so verify the built app
+      # really carries usage descriptions + launch screen + version.
+      - name: Verify built Info.plist
+        working-directory: iOSApp
+        run: |
+          PLIST=build/Build/Products/Release-iphoneos/Vaginator.app/Info.plist
+          plutil -p "$PLIST"
+          plutil -extract NSBluetoothAlwaysUsageDescription raw "$PLIST"
+          plutil -extract NSLocationWhenInUseUsageDescription raw "$PLIST"
+          plutil -extract UILaunchScreen.UIColorName raw "$PLIST"
+          test "$(plutil -extract CFBundleShortVersionString raw "$PLIST")" = "1.0.2"
+
       - name: Package Vaginator.ipa
         working-directory: iOSApp
         run: |
