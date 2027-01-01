@@ -1,0 +1,12 @@
+{
+  "name": "vaginator-nav-test-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AstroBox plugin (API level 5) gui khung ban do + dieu huong mau xuong Vaginator tren Mi Band 11",
+  "scripts": {
+    "pack": "astrobox-pack pack . --web web/index.html --out dist/VaginatorNavTest.abp"
+  },
+  "devDependencies": {
+    "@astrobox/plugin-v5": "file:../AstroBox-NG-Module-PluginSystem/sdk/v5"
+  }
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaginator Nav Test</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui; }
+  body { margin: 0; padding: calc(var(--astrobox-safe-area-top, 0px) + 1rem) 1rem calc(var(--astrobox-safe-area-bottom, 0px) + 1rem); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; opacity: .75; font-size: 14px; }
+  button { font: inherit; display: block; width: 100%; padding: 14px; margin: 10px 0; border: 0; border-radius: 14px; background: #1a73e8; color: #fff; font-weight: 700; }
+  button.secondary { background: #334155; }
+  button:disabled { opacity: .45; }
+  select { font: inherit; width: 100%; padding: 12px; border-radius: 12px; margin: 6px 0 10px; }
+  .card { border: 1px solid rgba(128,128,128,.35); border-radius: 14px; padding: 12px; margin: 12px 0; }
+  .card h2 { font-size: 15px; margin: 0 0 6px; }
+  #log { font: 13px ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Vaginator Nav Test</h1>
+<p class="sub">Gửi khung bản đồ + điều hướng mẫu xuống band, kiểm tra GPS của plugin.</p>
+
+<label>Thiết bị đang kết nối
+  <select id="device"></select>
+</label>
+<button id="refresh" class="secondary">Làm mới danh sách band</button>
+<button id="launch">1. Mở Vaginator trên band</button>
+<button id="sendOne">2. Gửi 1 khung chỉ dẫn mẫu</button>
+<button id="demo">3. Chạy demo di chuyển (1 khung/giây)</button>
+<button id="gps" class="secondary">4. Test GPS trong plugin</button>
+
+<div class="card">
+  <h2>Nhật ký</h2>
+  <div id="log">Đang kết nối plugin…</div>
+</div>
+
+<div class="card">
+  <h2>Test chạy nền</h2>
+  <p>Chạy demo ở bước 3, rồi khóa màn hình iPhone 30 giây và mở lại. Nếu band vẫn cập nhật đều và nhật ký không đứt quãng, plugin chạy nền được. Báo kết quả này cho Muse nhé.</p>
+</div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

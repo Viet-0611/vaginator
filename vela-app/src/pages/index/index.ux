@@ -1,136 +1,173 @@
 <template>
   <div class="root" ontouchstart="touchStart" ontouchend="touchEnd">
-    <!-- Status: clock + GPS dot + battery (sample) -->
-    <div class="status">
-      <div class="gps-dot"></div>
-      <text class="clock">{{clock}}</text>
-      <text class="battery">55%</text>
+    <!-- MAP + NAV (main) -->
+    <div class="map-view" if="{{mode === 0}}">
+      <div class="seg" for="{{segments}}" style="{{$item.style}}"></div>
+      <div class="pos-halo"></div>
+      <div class="pos-dot"></div>
+      <div class="pos-arrow"><text class="pos-arrow-text">▲</text></div>
+      <div class="status">
+        <div class="gps-dot" style="background-color: {{live ? '#22c55e' : '#64748b'}}"></div>
+        <text class="clock">{{clock}}</text>
+        <text class="live-text">{{live ? 'LIVE' : 'MẪU'}}</text>
+      </div>
+      <div class="hud-top">
+        <div class="turn-icon"><text class="turn-icon-text">{{arrow}}</text></div>
+        <div class="turn-text">
+          <text class="turn-dist">{{distText}}</text>
+          <text class="turn-road">{{roadShort}}</text>
+        </div>
+      </div>
+      <div class="hud-bottom">
+        <div class="stat"><text class="stat-value">{{eta}}</text><text class="stat-label">phút</text></div>
+        <div class="divider"></div>
+        <div class="stat"><text class="stat-value">{{remain}}</text><text class="stat-label">còn lại</text></div>
+        <div class="divider"></div>
+        <div class="stat"><text class="stat-value">{{speed}}</text><text class="stat-label">km/h</text></div>
+      </div>
+      <text class="seq-text" if="{{live}}">#{{seq}}</text>
     </div>
 
-    <div class="content" onclick="nextStep">
-      <!-- MAP VIEW -->
-      <div class="view" if="{{mode === 0}}">
-        <image class="map-img" src="/common/map.png"></image>
-        <div class="hud-top">
-          <div class="turn-icon"><text class="turn-icon-text">{{arrow}}</text></div>
-          <div class="turn-text">
-            <text class="turn-dist">{{distText}}</text>
-            <text class="turn-road">{{roadShort}}</text>
-          </div>
-        </div>
-        <div class="pan-controls">
-          <div class="mini-btn" onclick="zoomIn"><text class="mini-text">+</text></div>
-          <div class="mini-btn" onclick="zoomOut"><text class="mini-text">−</text></div>
-          <div class="mini-btn mini-recenter" onclick="recenter"><text class="mini-text">◎</text></div>
-        </div>
-        <div class="hud-bottom">
-          <div class="stat"><text class="stat-value">{{eta}}</text><text class="stat-label">ETA</text></div>
-          <div class="divider"></div>
-          <div class="stat"><text class="stat-value">{{remain}}</text><text class="stat-label">Còn lại</text></div>
-          <div class="divider"></div>
-          <div class="stat"><text class="stat-value">{{speed}}</text><text class="stat-label">km/h</text></div>
-        </div>
+    <!-- TURN VIEW -->
+    <div class="turn-view" if="{{mode === 1}}">
+      <div class="status">
+        <div class="gps-dot" style="background-color: {{live ? '#22c55e' : '#64748b'}}"></div>
+        <text class="clock">{{clock}}</text>
+        <text class="live-text">{{live ? 'LIVE' : 'MẪU'}}</text>
       </div>
-
-      <!-- TURN VIEW (default) -->
-      <div class="view turn-view" if="{{mode === 1}}">
-        <div class="big-arrow"><text class="big-arrow-text">{{arrow}}</text></div>
-        <text class="bt-dist">{{distText}}</text>
-        <text class="bt-road">{{road}}</text>
-        <div class="progress-wrap">
-          <div class="progress-bar" style="width: {{progressPx}}px"></div>
-        </div>
-        <text class="bt-next">{{nextHint}}</text>
-        <div class="bt-footer">
-          <div class="chip"><text class="chip-value">{{eta}}</text><text class="chip-label">ETA</text></div>
-          <div class="chip"><text class="chip-value">{{remain}}</text><text class="chip-label">Còn lại</text></div>
-          <div class="chip"><text class="chip-value">{{speed}}</text><text class="chip-label">km/h</text></div>
-        </div>
-      </div>
-
-      <!-- COMPASS VIEW -->
-      <div class="view compass-view" if="{{mode === 2}}">
-        <image class="compass-img" src="/common/compass.png"></image>
-        <text class="bc-deg">{{heading}}°</text>
-        <text class="bc-card">{{cardinal}}</text>
-        <text class="bc-coords">20.85210, 106.02340</text>
-        <text class="bc-hint">Chạm để đổi hướng mẫu</text>
+      <div class="big-arrow"><text class="big-arrow-text">{{arrow}}</text></div>
+      <text class="bt-dist">{{distText}}</text>
+      <text class="bt-road">{{road}}</text>
+      <div class="bt-footer">
+        <div class="chip"><text class="chip-value">{{eta}} ph</text><text class="chip-label">ETA</text></div>
+        <div class="chip"><text class="chip-value">{{remain}}</text><text class="chip-label">Còn lại</text></div>
+        <div class="chip"><text class="chip-value">{{speed}}</text><text class="chip-label">km/h</text></div>
       </div>
     </div>
 
-    <!-- Dots: tap to switch mode -->
+    <!-- Dots -->
     <div class="dots" onclick="nextMode">
       <div class="dot" style="width: {{mode === 0 ? 14 : 6}}px; background-color: {{mode === 0 ? '#38bdf8' : '#475569'}}"></div>
       <div class="dot" style="width: {{mode === 1 ? 14 : 6}}px; background-color: {{mode === 1 ? '#38bdf8' : '#475569'}}"></div>
-      <div class="dot" style="width: {{mode === 2 ? 14 : 6}}px; background-color: {{mode === 2 ? '#38bdf8' : '#475569'}}"></div>
     </div>
   </div>
 </template>
 
 <script>
-import vibrator from '@system.vibrator'
+import interconnect from '@system.interconnect'
 
-const STEPS = [
-  { arrow: '↱', distText: '200 m', road: 'Rẽ phải vào\nĐường thử nghiệm', roadShort: 'Đường thử nghiệm', eta: '17:52', remain: '3,2 km', speed: '24', nextHint: 'Sau đó đi thẳng 800 m', progressPx: 59, heading: 45, cardinal: 'Đông Bắc' },
-  { arrow: '↱', distText: '50 m', road: 'Sắp rẽ phải', roadShort: 'Sắp rẽ phải', eta: '17:51', remain: '3,0 km', speed: '18', nextHint: 'Chuẩn bị rẽ', progressPx: 118, heading: 90, cardinal: 'Đông' },
-  { arrow: '●', distText: 'Đến nơi', road: 'Bạn đã tới đích', roadShort: 'Đã tới đích', eta: '17:51', remain: '0 m', speed: '0', nextHint: 'Kết thúc dẫn đường', progressPx: 148, heading: 90, cardinal: 'Đông' },
-  { arrow: '↑', distText: '1,2 km', road: 'Đi thẳng trên\nQuốc lộ mẫu', roadShort: 'Quốc lộ mẫu', eta: '18:05', remain: '5,4 km', speed: '32', nextHint: 'Sau đó rẽ trái', progressPx: 30, heading: 0, cardinal: 'Bắc' }
-]
+// Khung mẫu khi chưa nhận dữ liệu từ điện thoại (cùng định dạng frame thật)
+const SAMPLE = {
+  t: 'nav', seq: 0,
+  r: [[106, 520], [106, 430], [104, 360], [106, 300], [118, 252], [150, 218], [196, 206], [212, 204]],
+  d: [
+    [[20, 520], [52, 400], [86, 300], [120, 210], [170, 120]],
+    [[196, 520], [168, 410], [150, 320], [158, 230], [150, 130]],
+    [[0, 330], [70, 318], [150, 306], [212, 300]],
+    [[40, 150], [100, 168], [180, 150]]
+  ],
+  turn: 'right', dist: 200, road: 'Đường thử nghiệm', eta: 12, rem: 3.4, spd: 28
+}
+
+const ARROWS = { right: '↱', left: '↰', straight: '↑', arrive: '●', uturn: '↩' }
+const TURN_TEXT = { right: 'Rẽ phải vào ', left: 'Rẽ trái vào ', straight: 'Đi thẳng trên ', arrive: '', uturn: 'Quay đầu tại ' }
+
+function segStyle(x1, y1, x2, y2, width, color) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const len = Math.max(1, Math.round(Math.sqrt(dx * dx + dy * dy)))
+  const ang = Math.round(Math.atan2(dy, dx) * 180 / Math.PI)
+  return 'left: ' + x1 + 'px; top: ' + (y1 - Math.round(width / 2)) + 'px; width: ' + len +
+    'px; height: ' + width + 'px; background-color: ' + color +
+    '; border-radius: ' + Math.round(width / 2) + 'px; transform: rotate(' + ang + 'deg);'
+}
+
+function buildSegments(frame) {
+  const segs = []
+  const roads = frame.d || []
+  for (let i = 0; i < roads.length; i++) {
+    const rd = roads[i]
+    for (let j = 0; j + 1 < rd.length; j++) {
+      segs.push({ style: segStyle(rd[j][0], rd[j][1], rd[j + 1][0], rd[j + 1][1], 5, '#334155') })
+    }
+  }
+  const route = frame.r || []
+  for (let j = 0; j + 1 < route.length; j++) {
+    segs.push({ style: segStyle(route[j][0], route[j][1], route[j + 1][0], route[j + 1][1], 9, '#1a73e8') })
+  }
+  for (let j = 0; j + 1 < route.length; j++) {
+    segs.push({ style: segStyle(route[j][0], route[j][1], route[j + 1][0], route[j + 1][1], 4, '#38bdf8') })
+  }
+  return segs.slice(0, 60)
+}
 
 export default {
   private: {
-    mode: 1,
-    step: 0,
+    mode: 0,
+    live: false,
+    seq: 0,
     clock: '--:--',
-    arrow: STEPS[0].arrow,
-    distText: STEPS[0].distText,
-    road: STEPS[0].road,
-    roadShort: STEPS[0].roadShort,
-    eta: STEPS[0].eta,
-    remain: STEPS[0].remain,
-    speed: STEPS[0].speed,
-    nextHint: STEPS[0].nextHint,
-    progressPx: STEPS[0].progressPx,
-    heading: STEPS[0].heading,
-    cardinal: STEPS[0].cardinal,
+    segments: [],
+    arrow: '↱',
+    distText: '200 m',
+    road: 'Rẽ phải vào Đường thử nghiệm',
+    roadShort: 'Đường thử nghiệm',
+    eta: '12',
+    remain: '3,4 km',
+    speed: '28',
     touchX: 0,
     lastSwipe: 0
   },
   onInit() {
+    this.applyFrame(SAMPLE)
     this.updateClock()
     this.timer = setInterval(() => this.updateClock(), 10000)
+    this.listenPhone()
   },
   onDestroy() {
     if (this.timer) clearInterval(this.timer)
   },
   updateClock() {
     const d = new Date()
-    const hh = ('0' + d.getHours()).slice(-2)
-    const mm = ('0' + d.getMinutes()).slice(-2)
-    this.clock = hh + ':' + mm
+    this.clock = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2)
   },
-  applyStep() {
-    const s = STEPS[this.step]
-    this.arrow = s.arrow
-    this.distText = s.distText
-    this.road = s.road
-    this.roadShort = s.roadShort
-    this.eta = s.eta
-    this.remain = s.remain
-    this.speed = s.speed
-    this.nextHint = s.nextHint
-    this.progressPx = s.progressPx
-    this.heading = s.heading
-    this.cardinal = s.cardinal
+  listenPhone() {
+    try {
+      this.link = interconnect.instance()
+      this.link.onmessage = (event) => {
+        const data = event && event.data !== undefined ? event.data : event
+        let msg = data
+        if (typeof data === 'string') {
+          try { msg = JSON.parse(data) } catch (e) { return }
+        }
+        if (!msg || msg.t !== 'nav') return
+        this.live = true
+        this.applyFrame(msg)
+        // Trả ack ngay (kênh interconnect đóng nhanh sau khi nhận)
+        try { this.link.send({ data: { type: 'ack', seq: msg.seq }, fail: () => {} }) } catch (e) {}
+      }
+    } catch (e) {
+      this.link = null
+    }
   },
-  nextStep() {
-    if (Date.now() - this.lastSwipe < 400) return
-    this.step = (this.step + 1) % STEPS.length
-    this.applyStep()
-    vibrator.vibrate({ mode: this.step === 2 ? 'long' : 'short' })
+  applyFrame(f) {
+    this.seq = f.seq || 0
+    this.segments = buildSegments(f)
+    this.arrow = ARROWS[f.turn] || '↑'
+    if (f.turn === 'arrive' || f.dist === 0) {
+      this.distText = 'Đến nơi'
+      this.road = 'Bạn đã tới đích'
+    } else {
+      this.distText = f.dist >= 1000 ? (Math.round(f.dist / 100) / 10).toString().replace('.', ',') + ' km' : f.dist + ' m'
+      this.road = (TURN_TEXT[f.turn] || '') + (f.road || '')
+    }
+    this.roadShort = f.road || ''
+    this.eta = String(f.eta !== undefined ? f.eta : '--')
+    this.remain = f.rem !== undefined ? String(f.rem).replace('.', ',') + ' km' : '--'
+    this.speed = String(f.spd !== undefined ? f.spd : '--')
   },
   nextMode() {
-    this.mode = (this.mode + 1) % 3
+    this.mode = (this.mode + 1) % 2
   },
   touchStart(e) {
     if (e && e.touches && e.touches[0]) this.touchX = e.touches[0].clientX
@@ -138,17 +175,11 @@ export default {
   touchEnd(e) {
     if (!e || !e.changedTouches || !e.changedTouches[0]) return
     const dx = e.changedTouches[0].clientX - this.touchX
-    if (dx < -40) {
-      this.mode = (this.mode + 1) % 3
-      this.lastSwipe = Date.now()
-    } else if (dx > 40) {
-      this.mode = (this.mode + 2) % 3
+    if (Math.abs(dx) > 40) {
+      this.mode = (this.mode + 1) % 2
       this.lastSwipe = Date.now()
     }
-  },
-  zoomIn() {},
-  zoomOut() {},
-  recenter() {}
+  }
 }
 </script>
 
@@ -157,22 +188,67 @@ export default {
   width: 212px;
   height: 520px;
   background-color: #000000;
-  flex-direction: column;
+  position: relative;
+}
+.map-view {
+  width: 212px;
+  height: 520px;
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  background-color: #000000;
+}
+.seg {
+  position: absolute;
+  transform-origin: 0px 50%;
+}
+.pos-halo {
+  position: absolute;
+  left: 89px;
+  top: 323px;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: #1e3a5f;
+}
+.pos-dot {
+  position: absolute;
+  left: 97px;
+  top: 331px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background-color: #ffffff;
+}
+.pos-arrow {
+  position: absolute;
+  left: 96px;
+  top: 302px;
+  width: 20px;
+  height: 20px;
+  justify-content: center;
   align-items: center;
 }
+.pos-arrow-text {
+  font-size: 15px;
+  color: #38bdf8;
+  font-weight: bold;
+  text-align: center;
+}
 .status {
+  position: absolute;
+  top: 14px;
+  left: 0px;
   width: 212px;
-  height: 46px;
+  height: 26px;
   flex-direction: row;
   justify-content: center;
   align-items: center;
-  padding-top: 10px;
 }
 .gps-dot {
   width: 8px;
   height: 8px;
   border-radius: 4px;
-  background-color: #22c55e;
   margin-right: 8px;
 }
 .clock {
@@ -180,34 +256,15 @@ export default {
   color: #ffffff;
   font-weight: bold;
 }
-.battery {
-  font-size: 11px;
-  color: #dcfce7;
+.live-text {
+  font-size: 10px;
+  color: #94a3b8;
   font-weight: bold;
   margin-left: 8px;
 }
-.content {
-  width: 212px;
-  height: 440px;
-  position: relative;
-}
-.view {
-  width: 212px;
-  height: 440px;
-  position: relative;
-}
-/* Map */
-.map-img {
-  width: 212px;
-  height: 440px;
-  position: absolute;
-  left: 0px;
-  top: 0px;
-  object-fit: cover;
-}
 .hud-top {
   position: absolute;
-  top: 8px;
+  top: 48px;
   left: 12px;
   width: 188px;
   height: 56px;
@@ -248,35 +305,9 @@ export default {
   lines: 1;
   text-overflow: ellipsis;
 }
-.pan-controls {
-  position: absolute;
-  right: 10px;
-  top: 168px;
-  flex-direction: column;
-}
-.mini-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 14px;
-  background-color: #0f172a;
-  border: 1px solid #475569;
-  justify-content: center;
-  align-items: center;
-  margin-bottom: 6px;
-}
-.mini-recenter {
-  background-color: #1a73e8;
-  border: 1px solid #38bdf8;
-}
-.mini-text {
-  font-size: 14px;
-  color: #ffffff;
-  font-weight: bold;
-  text-align: center;
-}
 .hud-bottom {
   position: absolute;
-  bottom: 8px;
+  bottom: 40px;
   left: 14px;
   width: 184px;
   height: 48px;
@@ -309,11 +340,23 @@ export default {
   height: 22px;
   background-color: #334155;
 }
-/* Turn */
+.seq-text {
+  position: absolute;
+  bottom: 96px;
+  right: 16px;
+  font-size: 10px;
+  color: #475569;
+}
 .turn-view {
+  width: 212px;
+  height: 520px;
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  background-color: #000000;
   flex-direction: column;
   align-items: center;
-  padding-top: 26px;
+  padding-top: 70px;
 }
 .big-arrow {
   width: 96px;
@@ -322,6 +365,7 @@ export default {
   background-color: #1a73e8;
   justify-content: center;
   align-items: center;
+  margin-top: 30px;
 }
 .big-arrow-text {
   font-size: 56px;
@@ -333,7 +377,7 @@ export default {
   font-size: 36px;
   color: #ffffff;
   font-weight: bold;
-  margin-top: 14px;
+  margin-top: 16px;
   text-align: center;
 }
 .bt-road {
@@ -341,29 +385,11 @@ export default {
   color: #e2e8f0;
   text-align: center;
   width: 176px;
-  margin-top: 6px;
-}
-.progress-wrap {
-  width: 148px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: #1e293b;
-  margin-top: 14px;
-}
-.progress-bar {
-  height: 6px;
-  border-radius: 3px;
-  background-color: #38bdf8;
-}
-.bt-next {
-  font-size: 11px;
-  color: #94a3b8;
   margin-top: 8px;
-  text-align: center;
 }
 .bt-footer {
   position: absolute;
-  bottom: 8px;
+  bottom: 40px;
   left: 14px;
   width: 184px;
   flex-direction: row;
@@ -388,46 +414,12 @@ export default {
   color: #94a3b8;
   text-align: center;
 }
-/* Compass */
-.compass-view {
-  flex-direction: column;
-  align-items: center;
-  padding-top: 18px;
-}
-.compass-img {
-  width: 172px;
-  height: 172px;
-}
-.bc-deg {
-  font-size: 32px;
-  color: #ffffff;
-  font-weight: bold;
-  margin-top: 12px;
-  text-align: center;
-}
-.bc-card {
-  font-size: 14px;
-  color: #38bdf8;
-  font-weight: bold;
-  margin-top: 2px;
-  text-align: center;
-}
-.bc-coords {
-  font-size: 11px;
-  color: #64748b;
-  margin-top: 8px;
-  text-align: center;
-}
-.bc-hint {
-  font-size: 10px;
-  color: #475569;
-  margin-top: 6px;
-  text-align: center;
-}
-/* Dots */
 .dots {
+  position: absolute;
+  bottom: 8px;
+  left: 0px;
   width: 212px;
-  height: 34px;
+  height: 26px;
   flex-direction: row;
   justify-content: center;
   align-items: center;
