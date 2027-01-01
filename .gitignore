@@ -1,0 +1,5 @@
+iOSApp/build/
+iOSApp/dist/
+iOSApp/*.xcodeproj/
+.DS_Store
+*.log

@@ -1,0 +1,48 @@
+name: Build Vaginator iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: iOSApp
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        working-directory: iOSApp
+        run: |
+          xcodebuild \
+            -project Vaginator.xcodeproj \
+            -scheme Vaginator \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package Vaginator.ipa
+        working-directory: iOSApp
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/Vaginator.app dist/Payload/
+          cd dist
+          zip -r Vaginator.ipa Payload
+
+      - name: Upload Vaginator.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vaginator-IPA
+          path: iOSApp/dist/Vaginator.ipa

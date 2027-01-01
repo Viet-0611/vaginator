@@ -1,0 +1,201 @@
+import SwiftUI
+import CoreBluetooth
+
+struct DiscoveredDevice: Identifiable {
+    let id: UUID
+    let peripheral: CBPeripheral
+    var name: String
+    var rssi: Int
+    var serviceUUIDs: [String]
+    var isXiaomiHint: Bool
+}
+
+struct DiscoveredServiceInfo: Identifiable {
+    let id: String
+    let uuid: String
+    var characteristics: [DiscoveredCharInfo]
+}
+
+struct DiscoveredCharInfo: Identifiable {
+    let id: String
+    let uuid: String
+    let properties: String
+}
+
+@MainActor
+final class BLEScannerManager: NSObject, ObservableObject {
+    @Published var bluetoothStateText: String = "Đang khởi tạo..."
+    @Published var isScanning: Bool = false
+    @Published var devices: [DiscoveredDevice] = []
+    @Published var connectedDeviceName: String?
+    @Published var discoveredServices: [DiscoveredServiceInfo] = []
+    @Published var logText: String = "Nhấn Quét để tìm Xiaomi Smart Band 11 (M2616B1)."
+
+    private var central: CBCentralManager?
+    private var activePeripheral: CBPeripheral?
+
+    override init() {
+        super.init()
+        central = CBCentralManager(delegate: self, queue: nil)
+    }
+
+    func toggleScan() {
+        guard let central else { return }
+        if isScanning {
+            central.stopScan()
+            isScanning = false
+            logText = "Đã dừng quét (\(devices.count) thiết bị)."
+            return
+        }
+        guard central.state == .poweredOn else {
+            logText = "Hãy bật Bluetooth trong Cài đặt iPhone."
+            return
+        }
+        devices = []
+        discoveredServices = []
+        isScanning = true
+        logText = "Đang quét thiết bị BLE xung quanh..."
+
+        // Check already connected wearables first (Mi Fitness holds Xiaomi Band connection!)
+        let knownServiceUUIDs: [CBUUID] = [
+            CBUUID(string: "FEE0"),
+            CBUUID(string: "FEE1"),
+            CBUUID(string: "180D"),
+            CBUUID(string: "180F"),
+            CBUUID(string: "FDAB")
+        ]
+        let connected = central.retrieveConnectedPeripherals(withServices: knownServiceUUIDs)
+        for p in connected {
+            upsertDevice(p, rssi: -45, advServices: knownServiceUUIDs.map(\.uuidString), note: "Đã kết nối")
+        }
+
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+    }
+
+    func connect(to device: DiscoveredDevice) {
+        guard let central else { return }
+        central.stopScan()
+        isScanning = false
+        discoveredServices = []
+        activePeripheral = device.peripheral
+        activePeripheral?.delegate = self
+        logText = "Đang kết nối tới \(device.name)..."
+        central.connect(device.peripheral, options: nil)
+    }
+
+    func disconnect() {
+        guard let central, let p = activePeripheral else { return }
+        central.cancelPeripheralConnection(p)
+        activePeripheral = nil
+        connectedDeviceName = nil
+        logText = "Đã ngắt kết nối."
+    }
+
+    func buildReportText() -> String {
+        var lines: [String] = []
+        lines.append("=== Vaginator BLE Report (M2616B1 / fw 4.200.086) ===")
+        lines.append("Device: \(connectedDeviceName ?? "Chưa kết nối")")
+        for svc in discoveredServices {
+            lines.append("SERVICE \(svc.uuid)")
+            for c in svc.characteristics {
+                lines.append("  CHAR \(c.uuid) [\(c.properties)]")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func upsertDevice(_ p: CBPeripheral, rssi: Int, advServices: [String], note: String? = nil) {
+        let rawName = p.name ?? "Không tên"
+        let upper = rawName.uppercased()
+        let isXiaomi = upper.contains("XIAOMI") || upper.contains("BAND") || upper.contains("MI ") || upper.contains("M2616")
+            || advServices.contains { $0.uppercased().contains("FEE0") || $0.uppercased().contains("FDAB") }
+
+        let displayName = note != nil ? "\(rawName) (\(note!))" : rawName
+        if let idx = devices.firstIndex(where: { $0.id == p.identifier }) {
+            devices[idx].rssi = rssi
+            devices[idx].serviceUUIDs = Array(Set(devices[idx].serviceUUIDs + advServices))
+            devices[idx].isXiaomiHint = devices[idx].isXiaomiHint || isXiaomi
+        } else {
+            devices.append(DiscoveredDevice(
+                id: p.identifier,
+                peripheral: p,
+                name: displayName,
+                rssi: rssi,
+                serviceUUIDs: advServices,
+                isXiaomiHint: isXiaomi
+            ))
+        }
+        devices.sort { ($0.isXiaomiHint ? 1 : 0, $0.rssi) > ($1.isXiaomiHint ? 1 : 0, $1.rssi) }
+    }
+
+    private func propsString(_ p: CBCharacteristicProperties) -> String {
+        var out: [String] = []
+        if p.contains(.read) { out.append("R") }
+        if p.contains(.write) { out.append("W") }
+        if p.contains(.writeWithoutResponse) { out.append("WNR") }
+        if p.contains(.notify) { out.append("N") }
+        if p.contains(.indicate) { out.append("I") }
+        return out.isEmpty ? "-" : out.joined(separator: ",")
+    }
+}
+
+extension BLEScannerManager: CBCentralManagerDelegate {
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let st = central.state
+        Task { @MainActor in
+            switch st {
+            case .poweredOn: self.bluetoothStateText = "Bluetooth Sẵn sàng"
+            case .poweredOff: self.bluetoothStateText = "Bluetooth đang tắt"
+            case .unauthorized: self.bluetoothStateText = "Chưa cấp quyền Bluetooth"
+            default: self.bluetoothStateText = "Trạng thái Bluetooth: \(st.rawValue)"
+            }
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map(\.uuidString) ?? []
+        let rssiVal = RSSI.intValue
+        Task { @MainActor in
+            self.upsertDevice(peripheral, rssi: rssiVal, advServices: uuids)
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        Task { @MainActor in
+            self.connectedDeviceName = peripheral.name ?? peripheral.identifier.uuidString
+            self.logText = "Đã kết nối \(self.connectedDeviceName ?? "") · Đang đọc Services..."
+            peripheral.discoverServices(nil)
+        }
+    }
+
+    nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        let msg = error?.localizedDescription ?? "Lỗi không rõ"
+        Task { @MainActor in
+            self.logText = "Kết nối thất bại: \(msg)"
+        }
+    }
+}
+
+extension BLEScannerManager: CBPeripheralDelegate {
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let services = peripheral.services else { return }
+        Task { @MainActor in
+            self.discoveredServices = services.map { DiscoveredServiceInfo(id: $0.uuid.uuidString, uuid: $0.uuid.uuidString, characteristics: []) }
+            self.logText = "Tìm thấy \(services.count) Services. Đang đọc Characteristics..."
+            for s in services { peripheral.discoverCharacteristics(nil, for: s) }
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard let chars = service.characteristics else { return }
+        let svcId = service.uuid.uuidString
+        Task { @MainActor in
+            if let idx = self.discoveredServices.firstIndex(where: { $0.id == svcId }) {
+                self.discoveredServices[idx].characteristics = chars.map {
+                    DiscoveredCharInfo(id: $0.uuid.uuidString, uuid: $0.uuid.uuidString, properties: self.propsString($0.properties))
+                }
+            }
+            self.logText = "Hoàn tất đọc GATT. Bấm Sao chép báo cáo để gửi phân tích!"
+        }
+    }
+}
