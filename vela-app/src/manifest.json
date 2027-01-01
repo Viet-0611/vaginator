@@ -1,15 +1,28 @@
 {
   "package": "com.viet.vaginator",
   "name": "Vaginator",
-  "versionName": "0.1.0",
-  "versionCode": 1,
+  "versionName": "0.2.0",
+  "versionCode": 2,
   "minPlatformVersion": 1000,
   "icon": "/common/logo.png",
-  "deviceTypeList": ["watch"],
-  "features": [{ "name": "system.vibrator" }],
-  "config": { "logLevel": "log", "designWidth": 212 },
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.vibrator"
+    }
+  ],
+  "config": {
+    "logLevel": "log",
+    "designWidth": 212
+  },
   "router": {
     "entry": "pages/index",
-    "pages": { "pages/index": { "component": "index" } }
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    }
   }
 }
