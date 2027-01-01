@@ -1,121 +1,52 @@
 <template>
-  <div class="root" onclick="toggleMode">
-    <!-- Mode 1: Ultra-light Turn-by-Turn (AMOLED Black, max battery & zero lag) -->
-    <div if="{{mode === 'turn'}}" class="turn-wrap">
-      <text class="arrow">{{arrow}}</text>
-      <text class="dist">{{distText}}</text>
-      <text class="road">{{road}}</text>
-      <div class="footer">
-        <text class="chip">{{spd}} km/h</text>
-        <text class="chip">ETA {{eta}}'</text>
-      </div>
-    </div>
-
-    <!-- Mode 2: Compact Heading / Compass -->
-    <div elif="{{mode === 'compass'}}" class="compass-wrap">
-      <text class="deg">{{hdg}}°</text>
-      <text class="dir">{{cardinal}}</text>
-      <text class="coords">{{lat}}, {{lng}}</text>
-    </div>
-
-    <text class="hint">Chạm đổi chế độ</text>
+  <div class="root" onclick="nextStep">
+    <text class="clock">{{clock}}</text>
+    <text class="arrow">{{arrow}}</text>
+    <text class="dist">{{distText}}</text>
+    <text class="road">{{road}}</text>
+    <text class="brand">Vaginator · bản thử</text>
+    <text class="hint">Chạm màn hình để rung</text>
   </div>
 </template>
 
 <script>
-import interconnect from '@system.interconnect'
 import vibrator from '@system.vibrator'
-import brightness from '@system.brightness'
 
-const ARROWS = {
-  'left': '↰', 'sharp-left': '⮠', 'slight-left': '↖',
-  'right': '↱', 'sharp-right': '⮢', 'slight-right': '↗',
-  'uturn': '↶', 'roundabout': '⟳', 'arrive': '🏁', 'straight': '↑'
-}
-const DIRS = ['Bắc', 'Đông Bắc', 'Đông', 'Đông Nam', 'Nam', 'Tây Nam', 'Tây', 'Tây Bắc']
+const STEPS = [
+  { arrow: '↱', distText: '200 m', road: 'Rẽ phải vào\nĐường thử nghiệm' },
+  { arrow: '↱', distText: '50 m', road: 'Sắp rẽ phải' },
+  { arrow: '●', distText: 'Đến nơi', road: 'Bạn đã tới đích' },
+  { arrow: '↑', distText: '1,2 km', road: 'Đi thẳng' }
+]
 
 export default {
   private: {
-    mode: 'turn',
-    arrow: '↑',
-    distText: '-- m',
-    road: 'Chờ kết nối...',
-    spd: 0,
-    eta: 0,
-    hdg: 0,
-    cardinal: 'Bắc',
-    lat: '10.7725',
-    lng: '106.6980',
-    lastAlertDist: 9999,
-    lastRenderDist: 9999,
-    lastRenderHdg: -999,
-    lastTurn: '',
-    lastRoad: '',
-    isDimmed: false
+    step: 0,
+    arrow: STEPS[0].arrow,
+    distText: STEPS[0].distText,
+    road: STEPS[0].road,
+    clock: '--:--'
   },
   onInit() {
-    this.conn = interconnect.instance()
-    this.conn.onmessage = (evt) => {
-      try {
-        const pkt = JSON.parse(evt.data)
-        this.applyPacket(pkt)
-      } catch (e) {
-        console.error('Bad packet', e)
-      }
-    }
-  },
-  onHide() {
-    // Khôi phục độ sáng mặc định khi rời app để tiết kiệm pin
-    this.setScreenDim(false)
+    this.updateClock()
+    this.timer = setInterval(() => this.updateClock(), 10000)
   },
   onDestroy() {
-    this.setScreenDim(false)
+    if (this.timer) clearInterval(this.timer)
   },
-  setScreenDim(dim) {
-    if (this.isDimmed === dim) return
-    this.isDimmed = dim
-    try {
-      brightness.setValue({ value: dim ? 95 : 220 })
-    } catch (_) {}
+  updateClock() {
+    const d = new Date()
+    const hh = ('0' + d.getHours()).slice(-2)
+    const mm = ('0' + d.getMinutes()).slice(-2)
+    this.clock = hh + ':' + mm
   },
-  applyPacket(p) {
-    const dst = p.dst || 0
-    const hdg = p.hdg || 0
-    const trn = p.trn || 'straight'
-    const rd = p.rd || ''
-
-    // Chống vẽ lại thừa (chỉ cập nhật UI khi lệch >= 10m, góc >= 15° hoặc đổi khúc rẽ)
-    const distChanged = Math.abs(dst - this.lastRenderDist) >= 10 || dst <= 30
-    const hdgChanged = Math.abs(hdg - this.lastRenderHdg) >= 15
-    const turnChanged = trn !== this.lastTurn || rd !== this.lastRoad
-    if (!distChanged && !hdgChanged && !turnChanged) return
-
-    this.lastRenderDist = dst
-    this.lastRenderHdg = hdg
-    this.lastTurn = trn
-    this.lastRoad = rd
-
-    this.arrow = ARROWS[trn] || '↑'
-    this.distText = dst >= 1000 ? `${(dst / 1000).toFixed(1)}km` : `${dst}m`
-    this.road = rd
-    this.spd = p.spd || 0
-    this.eta = p.eta || 0
-    this.hdg = hdg
-    this.cardinal = DIRS[Math.round(this.hdg / 45) % 8]
-    this.lat = String(p.lat)
-    this.lng = String(p.lng)
-
-    // Tự giảm sáng khi đi thẳng xa (> 250m), sáng rõ khi sắp rẽ (<= 200m)
-    this.setScreenDim(dst > 250 && trn === 'straight')
-
-    // Rung ngắn 1 lần đúng mốc 200m và 50m (không spam motor rung)
-    if ((dst <= 55 && this.lastAlertDist > 55) || (dst <= 200 && this.lastAlertDist > 200)) {
-      vibrator.vibrate({ mode: 'short' })
-    }
-    this.lastAlertDist = dst
-  },
-  toggleMode() {
-    this.mode = this.mode === 'turn' ? 'compass' : 'turn'
+  nextStep() {
+    this.step = (this.step + 1) % STEPS.length
+    const s = STEPS[this.step]
+    this.arrow = s.arrow
+    this.distText = s.distText
+    this.road = s.road
+    vibrator.vibrate({ mode: this.step === 2 ? 'long' : 'short' })
   }
 }
 </script>
@@ -128,59 +59,39 @@ export default {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: 28px 12px;
+  padding: 30px 14px;
 }
-.turn-wrap, .compass-wrap {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+.clock {
+  font-size: 20px;
+  color: #94a3b8;
+  font-weight: bold;
 }
 .arrow {
-  font-size: 92px;
-  color: #38bdf8;
+  font-size: 110px;
+  color: #e62117;
   font-weight: bold;
+  margin-top: 18px;
 }
 .dist {
-  font-size: 40px;
+  font-size: 44px;
   color: #ffffff;
   font-weight: bold;
-  margin-top: 8px;
-}
-.road {
-  font-size: 16px;
-  color: #e2e8f0;
-  text-align: center;
-  margin-top: 8px;
-}
-.footer {
-  flex-direction: row;
-  justify-content: space-between;
-  margin-top: 32px;
-  width: 170px;
-}
-.chip {
-  font-size: 13px;
-  color: #94a3b8;
-}
-.deg {
-  font-size: 56px;
-  color: #ffffff;
-  font-weight: bold;
-}
-.dir {
-  font-size: 20px;
-  color: #38bdf8;
-  margin-top: 6px;
-}
-.coords {
-  font-size: 11px;
-  color: #64748b;
   margin-top: 10px;
 }
+.road {
+  font-size: 18px;
+  color: #e2e8f0;
+  text-align: center;
+  margin-top: 12px;
+}
+.brand {
+  font-size: 14px;
+  color: #f5c542;
+  margin-top: 36px;
+}
 .hint {
-  font-size: 10px;
-  color: #475569;
-  position: absolute;
-  bottom: 22px;
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 8px;
 }
 </style>
