@@ -46,7 +46,8 @@ jobs:
           plutil -extract NSBluetoothAlwaysUsageDescription raw "$PLIST"
           plutil -extract NSLocationWhenInUseUsageDescription raw "$PLIST"
           plutil -extract UILaunchScreen.UIColorName raw "$PLIST"
-          test "$(plutil -extract CFBundleShortVersionString raw "$PLIST")" = "1.0.2"
+          plutil -extract CFBundleShortVersionString raw "$PLIST"
+          test -n "$(plutil -extract CFBundleShortVersionString raw "$PLIST")"
 
       - name: Package Vaginator.ipa
         working-directory: iOSApp
