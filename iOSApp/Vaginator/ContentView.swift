@@ -291,6 +291,7 @@ struct MapTabView: View {
 
 struct BLEScannerTabView: View {
     @EnvironmentObject var ble: BLEScannerManager
+    @EnvironmentObject var nav: NavigationManager
     @State private var copied = false
 
     var body: some View {
@@ -348,6 +349,26 @@ struct BLEScannerTabView: View {
                             Spacer()
                         }
                         .padding(.vertical, 4)
+                    }
+
+                    if ble.fe95Ready || ble.fdabReady {
+                        Section("Kết nối trực tiếp FE95 / FDAB") {
+                            TextField("Dán Auth Key (32 ký tự hex)", text: $ble.authKeyHex)
+                                .font(.caption.monospaced())
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            HStack(spacing: 8) {
+                                Button("Bắt tay FE95") {
+                                    ble.sendFE95AuthProbe()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color(red: 0.85, green: 0.15, blue: 0.11))
+                                Button("Gửi gói Nav thử") {
+                                    ble.sendTestNavPacket(json: nav.compactBLEPacketJSON())
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
                     }
 
                     if !ble.packetLog.isEmpty {

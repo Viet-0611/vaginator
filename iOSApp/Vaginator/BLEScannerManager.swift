@@ -30,6 +30,13 @@ final class BLEScannerManager: NSObject, ObservableObject {
     @Published var connectedDeviceName: String?
     @Published var batteryPercent: Int?
     @Published var heartRateBpm: Int?
+    @Published var authKeyHex: String = UserDefaults.standard.string(forKey: "vaginator_auth_key") ?? "" {
+        didSet {
+            UserDefaults.standard.set(authKeyHex.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "vaginator_auth_key")
+        }
+    }
+    @Published var fe95Ready: Bool = false
+    @Published var fdabReady: Bool = false
     @Published var discoveredServices: [DiscoveredServiceInfo] = []
     @Published var packetLog: [String] = []
     @Published var logText: String = "Nhấn Quét để tìm Xiaomi Smart Band 11 (M2616B1)."
@@ -37,6 +44,10 @@ final class BLEScannerManager: NSObject, ObservableObject {
 
     private var central: CBCentralManager?
     private var activePeripheral: CBPeripheral?
+    private var fe95WriteChar: CBCharacteristic?   // 005F
+    private var fe95NotifyChar: CBCharacteristic?  // 005E
+    private var fdabCmdChar: CBCharacteristic?     // 0002
+    private var fdabBulkChar: CBCharacteristic?    // 0003
 
     override init() {
         super.init()
@@ -103,10 +114,71 @@ final class BLEScannerManager: NSObject, ObservableObject {
         guard let central, let p = activePeripheral else { return }
         central.cancelPeripheralConnection(p)
         activePeripheral = nil
+        fe95WriteChar = nil
+        fe95NotifyChar = nil
+        fdabCmdChar = nil
+        fdabBulkChar = nil
+        fe95Ready = false
+        fdabReady = false
         connectedDeviceName = nil
         batteryPercent = nil
         heartRateBpm = nil
         logText = "Đã ngắt kết nối."
+    }
+
+    func sendFE95AuthProbe() {
+        guard let p = activePeripheral, let ch = fe95WriteChar else {
+            logText = "Chưa tìm thấy kênh FE95/005F để gửi."
+            return
+        }
+        let cleanKey = authKeyHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanKey.count == 32, let _ = dataFromHex(cleanKey) else {
+            logText = "Auth Key cần đúng 32 ký tự hex."
+            return
+        }
+        let probe: [UInt8] = [0x00, 0x00, 0x00, 0x03, 0x04, 0x00]
+        writeHex(bytes: probe, to: ch, peripheral: p, label: "TX FE95 AuthInit")
+        logText = "Đã gửi gói bắt tay FE95/005F — xem phản hồi RX bên dưới!"
+    }
+
+    func sendTestNavPacket(json: String) {
+        guard let p = activePeripheral else {
+            logText = "Chưa kết nối Band 11."
+            return
+        }
+        let target = fdabCmdChar ?? fe95WriteChar
+        guard let ch = target, let data = json.data(using: .utf8) else {
+            logText = "Không có kênh ghi BLE sẵn sàng."
+            return
+        }
+        let type: CBCharacteristicWriteType = ch.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        p.writeValue(data, for: ch, type: type)
+        let cu = ch.uuid.uuidString.uppercased()
+        packetLog.insert("TX [\(cu)] \(data.count)B JSON", at: 0)
+        logText = "Đã bắn gói dẫn đường \(data.count)B qua \(cu)!"
+    }
+
+    private func writeHex(bytes: [UInt8], to ch: CBCharacteristic, peripheral: CBPeripheral, label: String) {
+        let data = Data(bytes)
+        let type: CBCharacteristicWriteType = ch.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        peripheral.writeValue(data, for: ch, type: type)
+        let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+        packetLog.insert("\(label): \(hex)", at: 0)
+    }
+
+    private func dataFromHex(_ hex: String) -> Data? {
+        let s = hex.replacingOccurrences(of: " ", with: "")
+        guard s.count % 2 == 0 else { return nil }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(s.count / 2)
+        var i = s.startIndex
+        while i < s.endIndex {
+            let next = s.index(i, offsetBy: 2)
+            guard let b = UInt8(s[i..<next], radix: 16) else { return nil }
+            bytes.append(b)
+            i = next
+        }
+        return Data(bytes)
     }
 
     func buildReportText() -> String {
@@ -226,6 +298,7 @@ extension BLEScannerManager: CBPeripheralDelegate {
         let svcId = service.uuid.uuidString
         for c in chars {
             let cu = c.uuid.uuidString.uppercased()
+            let su = svcId.uppercased()
             // Read & subscribe real Battery Level (180F/2A19) and Heart Rate (180D/2A37)
             if cu == "2A19" {
                 if c.properties.contains(.read) { peripheral.readValue(for: c) }
@@ -234,8 +307,15 @@ extension BLEScannerManager: CBPeripheralDelegate {
                 if c.properties.contains(.notify) { peripheral.setNotifyValue(true, for: c) }
             } else if cu == "2A50" && c.properties.contains(.read) {
                 peripheral.readValue(for: c)
-            } else if (svcId.uppercased() == "FE95" || svcId.uppercased() == "FDAB" || svcId.uppercased() == "FD2D") && c.properties.contains(.notify) {
-                // Observe Xiaomi auth / protobuf notifications (read-only passive capture)
+            } else if su == "FE95" {
+                if c.properties.contains(.notify) { peripheral.setNotifyValue(true, for: c) }
+                if cu == "005F" { Task { @MainActor in self.fe95WriteChar = c; self.fe95Ready = true } }
+                if cu == "005E" { Task { @MainActor in self.fe95NotifyChar = c } }
+            } else if su == "FDAB" {
+                if c.properties.contains(.notify) { peripheral.setNotifyValue(true, for: c) }
+                if cu == "0002" { Task { @MainActor in self.fdabCmdChar = c; self.fdabReady = true } }
+                if cu == "0003" { Task { @MainActor in self.fdabBulkChar = c } }
+            } else if su == "FD2D" && c.properties.contains(.notify) {
                 peripheral.setNotifyValue(true, for: c)
             }
         }
