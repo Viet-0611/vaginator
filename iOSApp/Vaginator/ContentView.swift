@@ -25,6 +25,7 @@ struct ContentView: View {
 
 struct MapTabView: View {
     @EnvironmentObject var nav: NavigationManager
+    @EnvironmentObject var ble: BLEScannerManager
     @State private var showSteps = false
 
     var body: some View {
@@ -133,8 +134,26 @@ struct MapTabView: View {
 
                 Spacer()
 
-                // Floating Recenter Button
+                // Floating Live Band 11 Pill + Recenter Button
                 HStack {
+                    if ble.connectedDeviceName != nil {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 7, height: 7)
+                            Text(ble.batteryPercent.map { "Band \($0)%" } ?? "Band 11")
+                                .font(.caption.bold())
+                            if let hr = ble.heartRateBpm {
+                                Text("· \(hr) bpm")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .shadow(radius: 4, y: 2)
+                    }
                     Spacer()
                     Button {
                         nav.recenter()
@@ -307,6 +326,40 @@ struct BLEScannerTabView: View {
                 }
 
                 if let name = ble.connectedDeviceName {
+                    Section("Trực tiếp từ \(name)") {
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Pin Band 11")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(ble.batteryPercent.map { "\($0)%" } ?? "Đang đọc...")
+                                    .font(.title2.bold())
+                                    .foregroundStyle(.green)
+                            }
+                            Divider().frame(height: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Nhịp tim")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(ble.heartRateBpm.map { "\($0) bpm" } ?? "Chờ đo...")
+                                    .font(.title2.bold())
+                                    .foregroundStyle(.red)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    if !ble.packetLog.isEmpty {
+                        Section("Gói tin BLE nhận được (\(ble.packetLog.count))") {
+                            ForEach(ble.packetLog.prefix(8), id: \.self) { line in
+                                Text(line)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
                     Section("GATT Services của \(name)") {
                         if ble.discoveredServices.isEmpty {
                             Text("Đang đọc danh sách UUID...")

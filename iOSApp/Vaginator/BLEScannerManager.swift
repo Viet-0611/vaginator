@@ -28,7 +28,10 @@ final class BLEScannerManager: NSObject, ObservableObject {
     @Published var isScanning: Bool = false
     @Published var devices: [DiscoveredDevice] = []
     @Published var connectedDeviceName: String?
+    @Published var batteryPercent: Int?
+    @Published var heartRateBpm: Int?
     @Published var discoveredServices: [DiscoveredServiceInfo] = []
+    @Published var packetLog: [String] = []
     @Published var logText: String = "Nhấn Quét để tìm Xiaomi Smart Band 11 (M2616B1)."
     @Published var isUnauthorized: Bool = false
 
@@ -101,18 +104,26 @@ final class BLEScannerManager: NSObject, ObservableObject {
         central.cancelPeripheralConnection(p)
         activePeripheral = nil
         connectedDeviceName = nil
+        batteryPercent = nil
+        heartRateBpm = nil
         logText = "Đã ngắt kết nối."
     }
 
     func buildReportText() -> String {
         var lines: [String] = []
-        lines.append("=== Vaginator BLE Report (M2616B1 / fw 4.200.086) ===")
+        lines.append("=== Vaginator BLE Report v1.0.2 (M2616B1 / fw 4.200.086) ===")
         lines.append("Device: \(connectedDeviceName ?? "Chưa kết nối")")
+        if let b = batteryPercent { lines.append("Battery: \(b)%") }
+        if let hr = heartRateBpm { lines.append("HeartRate: \(hr) bpm") }
         for svc in discoveredServices {
             lines.append("SERVICE \(svc.uuid)")
             for c in svc.characteristics {
                 lines.append("  CHAR \(c.uuid) [\(c.properties)]")
             }
+        }
+        if !packetLog.isEmpty {
+            lines.append("--- Recent RX Packets ---")
+            lines.append(contentsOf: packetLog.prefix(15))
         }
         return lines.joined(separator: "\n")
     }
@@ -213,13 +224,52 @@ extension BLEScannerManager: CBPeripheralDelegate {
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard let chars = service.characteristics else { return }
         let svcId = service.uuid.uuidString
+        for c in chars {
+            let cu = c.uuid.uuidString.uppercased()
+            // Read & subscribe real Battery Level (180F/2A19) and Heart Rate (180D/2A37)
+            if cu == "2A19" {
+                if c.properties.contains(.read) { peripheral.readValue(for: c) }
+                if c.properties.contains(.notify) { peripheral.setNotifyValue(true, for: c) }
+            } else if cu == "2A37" {
+                if c.properties.contains(.notify) { peripheral.setNotifyValue(true, for: c) }
+            } else if cu == "2A50" && c.properties.contains(.read) {
+                peripheral.readValue(for: c)
+            } else if (svcId.uppercased() == "FE95" || svcId.uppercased() == "FDAB" || svcId.uppercased() == "FD2D") && c.properties.contains(.notify) {
+                // Observe Xiaomi auth / protobuf notifications (read-only passive capture)
+                peripheral.setNotifyValue(true, for: c)
+            }
+        }
         Task { @MainActor in
             if let idx = self.discoveredServices.firstIndex(where: { $0.id == svcId }) {
                 self.discoveredServices[idx].characteristics = chars.map {
                     DiscoveredCharInfo(id: $0.uuid.uuidString, uuid: $0.uuid.uuidString, properties: self.propsString($0.properties))
                 }
             }
-            self.logText = "Hoàn tất đọc GATT. Bấm Sao chép báo cáo để gửi phân tích!"
+            self.logText = "Đã kết nối & lắng nghe Pin / Nhịp tim / Notify từ M2616B1!"
+        }
+    }
+
+    nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard error == nil, let data = characteristic.value, !data.isEmpty else { return }
+        let cu = characteristic.uuid.uuidString.uppercased()
+        let bytes = [UInt8](data)
+        let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+
+        Task { @MainActor in
+            if cu == "2A19", let first = bytes.first {
+                self.batteryPercent = Int(first)
+            } else if cu == "2A37", bytes.count >= 2 {
+                let is16Bit = (bytes[0] & 0x01) != 0
+                if is16Bit && bytes.count >= 3 {
+                    self.heartRateBpm = Int(UInt16(bytes[1]) | (UInt16(bytes[2]) << 8))
+                } else {
+                    self.heartRateBpm = Int(bytes[1])
+                }
+            }
+            self.packetLog.insert("[\(cu)] \(hex)", at: 0)
+            if self.packetLog.count > 25 {
+                self.packetLog.removeLast(self.packetLog.count - 25)
+            }
         }
     }
 }
